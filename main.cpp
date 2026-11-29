@@ -1,15 +1,15 @@
 #include <iostream>
 #include <string>
 #include <limits>
+#include "Task.h"
+#include "Stack.h"
+#include "LinkedList.h"
+#include "PriorityQueue.h"
+#include "FileManager.h"
 
 using namespace std;
 
-struct Task {
-    int id;
-    string title;
-    int priority;
-    bool isCompleted;
-};
+const string DATA_FILE = "tasks.txt";
 
 void clearInputBuffer() {
     cin.clear();
@@ -60,6 +60,22 @@ string readLine(const string& prompt) {
     }
 }
 
+int generateNextId(LinkedList& list) {
+    int maxId = 0;
+    Node* curr = list.getHead();
+    while (curr != nullptr) {
+        if (curr->data.id > maxId) {
+            maxId = curr->data.id;
+        }
+        curr = curr->next;
+    }
+    return maxId + 1;
+}
+
+bool isDuplicateId(LinkedList& list, int id) {
+    return list.srchtsk(id) != nullptr;
+}
+
 void printSingleTask(const Task& t) {
     cout << "ID: " << t.id
          << " | Title: " << t.title
@@ -67,77 +83,140 @@ void printSingleTask(const Task& t) {
          << " | Status: " << (t.isCompleted ? "Done" : "Not Done") << "\n";
 }
 
-void handleAddTask(int& nextAutoId) {
-    cout << "\n--- Add Task ---\n";
-    int mode = readInt("ID mode (1 = Auto, 2 = Manual): ");
-    int id = (mode == 2) ? readInt("Enter Task ID: ") : nextAutoId++;
-    if (id <= 0) {
-        cout << "ID must be positive.\n";
+void handleAddTask(LinkedList& list) {
+    cout << "\n--- Add New Task ---\n";
+    int choice = readInt("ID entry mode (1 = Auto-generate, 2 = Enter manually): ");
+    int id;
+    if (choice == 2) {
+        id = readInt("Enter Task ID: ");
+        if (id <= 0) {
+            cout << "ID must be a positive integer.\n";
+            return;
+        }
+        if (isDuplicateId(list, id)) {
+            cout << "Error: A task with ID " << id << " already exists.\n";
+            return;
+        }
+    } else {
+        id = generateNextId(list);
+        cout << "Assigned Task ID: " << id << "\n";
+    }
+
+    string title = readLine("Enter Task Title: ");
+    int priority = readPriority("Enter Priority (higher number = higher priority): ");
+    bool isCompleted = readBoolStatus("Status (1 = Done, 0 = Not Done): ");
+
+    list.instsk(id, title, priority, isCompleted);
+    cout << "Task added successfully.\n";
+}
+
+void handleEditTask(LinkedList& list) {
+    cout << "\n--- Edit Task ---\n";
+    if (list.getHead() == nullptr) {
+        cout << "No tasks available to edit.\n";
         return;
     }
-    if (id >= nextAutoId) {
-        nextAutoId = id + 1;
+
+    int id = readInt("Enter Task ID to edit: ");
+    Node* target = list.srchtsk(id);
+    if (target == nullptr) {
+        cout << "Task with ID " << id << " not found.\n";
+        return;
     }
 
-    Task t;
-    t.id = id;
-    t.title = readLine("Enter Task Title: ");
-    t.priority = readPriority("Enter Priority: ");
-    t.isCompleted = readBoolStatus("Status (1 = Done, 0 = Not Done): ");
+    cout << "Current details -> ";
+    printSingleTask(target->data);
 
-    cout << "Task prepared: ";
-    printSingleTask(t);
+    string newTitle = readLine("Enter New Title: ");
+    int newPriority = readPriority("Enter New Priority: ");
+    bool newStatus = readBoolStatus("New Status (1 = Done, 0 = Not Done): ");
+
+    if (list.edttsk(id, newTitle, newPriority, newStatus)) {
+        cout << "Task updated successfully.\n";
+    } else {
+        cout << "Failed to update task.\n";
+    }
 }
 
-void handleEditTask() {
-    cout << "\n--- Edit Task ---\n";
-    int id = readInt("Enter Task ID to edit: ");
-    string title = readLine("Enter New Title: ");
-    int priority = readPriority("Enter New Priority: ");
-    bool status = readBoolStatus("New Status (1 = Done, 0 = Not Done): ");
-    cout << "Edit request received for ID " << id << " (" << title
-         << ", priority " << priority << ", " << (status ? "Done" : "Not Done") << ").\n";
-}
-
-void handleDeleteTask() {
+void handleDeleteTask(LinkedList& list, Stack& undoStack) {
     cout << "\n--- Delete Task ---\n";
+    if (list.getHead() == nullptr) {
+        cout << "List is empty. Nothing to delete.\n";
+        return;
+    }
+
     int id = readInt("Enter Task ID to delete: ");
-    cout << "Delete request received for ID " << id << ".\n";
+    if (list.deltsk(id, undoStack)) {
+        cout << "Task deleted and pushed to Undo Stack.\n";
+    } else {
+        cout << "Task with ID " << id << " not found.\n";
+    }
 }
 
-void handlePrintTasks() {
+void handlePrintTasks(LinkedList& list, PriorityQueue& pq) {
     cout << "\n--- Print Tasks ---\n";
-    cout << "1. Normal Order\n";
-    cout << "2. By Priority\n";
+    cout << "1. Normal Order (Linked List)\n";
+    cout << "2. By Priority (Max-Heap)\n";
     int option = readInt("Choose print mode: ");
+
+    cout << "\n";
     if (option == 1) {
-        cout << "Printing tasks in normal order...\n";
+        list.prntsks();
     } else if (option == 2) {
-        cout << "Printing tasks by priority...\n";
+        pq.printByPriority(list.getHead());
     } else {
         cout << "Invalid print option.\n";
     }
 }
 
-void handleSearchTask() {
+void handleSearchTask(LinkedList& list) {
     cout << "\n--- Search Task ---\n";
+    if (list.getHead() == nullptr) {
+        cout << "No tasks stored in the list.\n";
+        return;
+    }
+
     cout << "1. Search by ID\n";
     cout << "2. Search by Title\n";
     int option = readInt("Choose search mode: ");
+
+    Node* found = nullptr;
     if (option == 1) {
         int id = readInt("Enter Task ID: ");
-        cout << "Searching by ID: " << id << "\n";
+        found = list.srchtsk(id);
     } else if (option == 2) {
-        string title = readLine("Enter Task Title: ");
-        cout << "Searching by Title: " << title << "\n";
+        string title = readLine("Enter exact Task Title: ");
+        found = list.srchtskTitle(title);
     } else {
         cout << "Invalid search option.\n";
+        return;
+    }
+
+    if (found != nullptr) {
+        cout << "Task found -> ";
+        printSingleTask(found->data);
+    } else {
+        cout << "Task not found.\n";
     }
 }
 
-void handleUndoDelete() {
+void handleUndoDelete(LinkedList& list, Stack& undoStack) {
     cout << "\n--- Undo Last Delete ---\n";
-    cout << "Undo request triggered.\n";
+    if (undoStack.isEmpty()) {
+        cout << "Undo stack is empty. No deleted tasks to restore.\n";
+        return;
+    }
+
+    Task restored;
+    if (undoStack.pop(restored)) {
+        if (isDuplicateId(list, restored.id)) {
+            cout << "Cannot restore: a task with ID " << restored.id << " already exists.\n";
+            return;
+        }
+        list.instsk(restored.id, restored.title, restored.priority, restored.isCompleted);
+        cout << "Restored task -> ";
+        printSingleTask(restored);
+    }
 }
 
 void showMenu() {
@@ -155,39 +234,50 @@ void showMenu() {
 }
 
 int main() {
-    cout << "Starting To-Do List application...\n";
-    int nextAutoId = 1;
-    bool running = true;
+    LinkedList taskList;
+    Stack deletedStack;
+    PriorityQueue priorityQueue;
 
+    if (loadFromFile(taskList, DATA_FILE)) {
+        cout << "Loaded existing tasks from '" << DATA_FILE << "'.\n";
+    } else {
+        cout << "No existing '" << DATA_FILE << "' found. Starting with an empty list.\n";
+    }
+
+    bool running = true;
     while (running) {
         showMenu();
         int choice = readInt("Select an option (1-7): ");
 
         switch (choice) {
             case 1:
-                handleAddTask(nextAutoId);
+                handleAddTask(taskList);
                 break;
             case 2:
-                handleEditTask();
+                handleEditTask(taskList);
                 break;
             case 3:
-                handleDeleteTask();
+                handleDeleteTask(taskList, deletedStack);
                 break;
             case 4:
-                handlePrintTasks();
+                handlePrintTasks(taskList, priorityQueue);
                 break;
             case 5:
-                handleSearchTask();
+                handleSearchTask(taskList);
                 break;
             case 6:
-                handleUndoDelete();
+                handleUndoDelete(taskList, deletedStack);
                 break;
             case 7:
-                cout << "Saving data and exiting...\n";
+                if (saveToFile(taskList.getHead(), DATA_FILE)) {
+                    cout << "Tasks saved to '" << DATA_FILE << "'. Exiting...\n";
+                } else {
+                    cout << "Warning: Could not save tasks to '" << DATA_FILE << "'.\n";
+                }
                 running = false;
                 break;
             default:
-                cout << "Invalid choice. Please enter a number from 1 to 7.\n";
+                cout << "Invalid choice. Please select a number between 1 and 7.\n";
                 break;
         }
     }
